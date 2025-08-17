@@ -90,12 +90,13 @@ def _is_profile_ready(user_id: str) -> bool:
 
 def _get_context_relevant_ads(k: int, context_article: Dict[str, Any], exclude_ids: Set[str]) -> List[str]:
     """
-    Retrieves up to k ads relevant to the current article context, excluding already shown ads.
+    Retrieves up to k ads relevant to the current article context, first trying to exclude already shown ads,
+    but falling back to including them if not enough relevant ads are available.
 
     Args:
         k: Number of ads to recommend.
         context_article: Dictionary with article details (title, content, tags).
-        exclude_ids: Set of ad IDs to exclude.
+        exclude_ids: Set of ad IDs to exclude (unless not enough ads are available).
 
     Returns:
         List of recommended ad IDs.
@@ -106,6 +107,7 @@ def _get_context_relevant_ads(k: int, context_article: Dict[str, Any], exclude_i
         context_article.get("tags", []),
     )
 
+    # Get more candidates than we need to account for exclusions
     ads_ret = retriever("ads", k=k*2)
     if not ads_ret:
         return []
@@ -114,11 +116,14 @@ def _get_context_relevant_ads(k: int, context_article: Dict[str, Any], exclude_i
     if not ads_docs:
         return []
 
-    # Score by relevance and freshness
+    # First pass - try to exclude already shown ads
     scored_ads = []
     for doc in ads_docs:
         _id = doc.metadata.get("id") or doc.metadata.get("uuid") or doc.metadata.get("pk")
-        if not _id or _id in exclude_ids:
+        if not _id:
+            continue
+
+        if _id in exclude_ids:
             continue
 
         score = doc.metadata.get("score", 0)
@@ -135,9 +140,35 @@ def _get_context_relevant_ads(k: int, context_article: Dict[str, Any], exclude_i
 
         scored_ads.append((score, _id))
 
-    # Sort and return top k
-    scored_ads.sort(reverse=True, key=lambda x: x[0])
-    return [ad_id for score, ad_id in scored_ads[:k]]
+    # If we have enough ads after exclusion, return them
+    if len(scored_ads) >= k:
+        scored_ads.sort(reverse=True, key=lambda x: x[0])
+        return [ad_id for score, ad_id in scored_ads[:k]]
+
+    # Second pass - include previously excluded ads if we don't have enough
+    fallback_ads = []
+    for doc in ads_docs:
+        _id = doc.metadata.get("id") or doc.metadata.get("uuid") or doc.metadata.get("pk")
+        if not _id:
+            continue
+
+        score = doc.metadata.get("score", 0)
+
+        # Add freshness bonus
+        ts = doc.metadata.get("timestamp")
+        if ts:
+            try:
+                dt = datetime.fromisoformat(ts)
+                freshness = (dt - datetime(1970,1,1)).total_seconds() / 86400
+                score += freshness * 0.1
+            except:
+                pass
+
+        fallback_ads.append((score, _id))
+
+    # Sort and return top k, potentially including previously excluded ads
+    fallback_ads.sort(reverse=True, key=lambda x: x[0])
+    return [ad_id for score, ad_id in fallback_ads[:k]]
 
 def _get_personalized_ads(k: int, user_id: str, exclude_ids: Set[str]) -> List[str]:
     """

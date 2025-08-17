@@ -30,8 +30,12 @@ router.get("/", softAuth, async (req: AuthRequest, res) => {
     const k = Number.isFinite(kNum) && kNum > 0 ? Math.min(20, kNum) : 4;
     const userId = req.user?.id || null;
     const cacheKey = userId
-      ? `ads:rec:user:${userId}:${k}${contextArticleId ? `:ctx:${contextArticleId}` : ""}`
-      : `ads:rec:anon:${k}${contextArticleId ? `:ctx:${contextArticleId}` : ""}`;
+      ? `ads:rec:user:${userId}:${k}${
+          contextArticleId ? `:ctx:${contextArticleId}` : ""
+        }`
+      : `ads:rec:anon:${k}${
+          contextArticleId ? `:ctx:${contextArticleId}` : ""
+        }`;
     const disableRedis = false;
 
     if (userId && !disableRedis) {
