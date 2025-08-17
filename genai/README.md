@@ -2,44 +2,6 @@
 
 A FastAPI service that embeds content, builds user profile vectors from interactions, and returns ad recommendations. It uses FAISS vector indexes (articles, ads, users) with HuggingFace embeddings, and integrates with the CRUD backend via HTTP and a lightweight consumer.
 
-## End-to-End Flow
-
-1. **Content Creation/Indexing**
-
-   - CRUD backend inserts articles/ads into Postgres
-   - Event published to `content.embed.upsert` queue
-   - Consumer normalizes payloads and POSTs to `/embed`
-   - `/embed` upserts into FAISS stores (`articles` or `ads`)
-
-2. **Interaction Capture → User Profile**
-
-   - CRUD records article views/dwell times
-   - Nightly job calls `/user/update` with interaction data
-   - Service builds profile document with:
-     - Minimum tag thresholds (5 occurrences, 3000ms dwell)
-     - Frequency-weighted tag representation
-     - Content blocks capped at 400 chars
-     - Full profile capped at 3000 chars
-
-3. **Recommendation Serving**
-
-   - CRUD calls `/ads/recommend` with:
-     - `userId` (optional)
-     - `contextArticle` (only used when personalization unavailable)
-     - `k` (number of recommendations)
-   - Service behavior:
-     - For new users (no profile): Uses context article if available
-     - For established users: Uses personalized profile only
-     - Maintains ad rotation history to avoid repeats
-     - Scores ads by:
-       - Tag relevance to user interests
-       - Freshness (newer ads preferred)
-       - Frequency distribution (more ads for frequent tags)
-
-4. **Health and Maintenance**
-   - `/health` checks index presence
-   - `/reset` deletes on-disk stores (dev only)
-
 ## Key Components
 
 - API (FastAPI)

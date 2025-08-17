@@ -2,68 +2,6 @@
 
 A lightweight backend powering a prototype content + ads recommendation system. It exposes user auth, article CRUD, and ads retrieval, ingests user interactions, maintains user profile vectors, and coordinates with a GenAI service for recommendations.
 
-## Features
-
-- Auth
-  - Signup/login with hashed passwords (bcrypt) and JWT issuance.
-  - Soft authentication middleware to attach user context without blocking anonymous traffic.
-- Articles
-  - Paginated listing, single fetch, and creation endpoint.
-  - On create, publishes an “embed upsert” event so the content is indexed for semantic retrieval.
-- Ads
-  - Fetches relevant ads by delegating ranking to a GenAI recommender service.
-  - Hydrates IDs to full DB rows and optionally caches per-user results in Redis.
-  - Incorporates rotation and diversity in the GenAI layer (via the GenAI service).
-- Interactions
-  - API endpoint receives user view events.
-  - A separate consumer persists them to Postgres with normalization and safety caps.
-- Profiles & Cron
-  - Nightly job aggregates recent interactions per user and updates profile vectors in the GenAI service.
-  - Manual trigger script to run the refresh on demand.
-- Seed
-  - Seeds articles and ads, and publishes embedding jobs for indexing.
-
-## Architecture
-
-- HTTP Server (Express)
-  - Routes: `/auth`, `/articles`, `/ads`, `/interactions`
-  - Middlewares: CORS, JSON body parsing, soft auth
-- Data Stores
-  - Postgres (tables: `users`, `articles`, `ads`, `user_interactions`)
-  - Redis (optional short-lived cache for ad IDs per user)
-- Messaging
-  - RabbitMQ queues:
-    - `content.embed.upsert`: content/ads embedding index updates
-    - `events.user.view`: user interactions sink for the consumer
-- GenAI Service
-  - `POST /ads/recommend`: returns ad IDs for a user/context
-  - `POST /user/update`: updates user profile vectors from interaction history
-
-## Data Flow
-
-1. Content ingestion
-
-- `POST /articles` inserts an article into Postgres.
-- Publishes `content.embed.upsert` with normalized text (title + content + tags) for embedding/indexing.
-
-2. Ads retrieval
-
-- `GET /ads` reads userId (via softAuth) and optional `contextArticleId`.
-- Calls GenAI `/ads/recommend` with `{ userId, contextArticleId, k }`.
-- Resolves returned IDs to DB rows; optionally caches the ID list in Redis (short TTL).
-
-3. Interaction capture
-
-- Frontend posts `/interactions` when a user views an article (includes `articleId`, optional `ts`, and `dwell_ms`).
-- API publishes `events.user.view`.
-- Consumer reads `events.user.view`, validates/clamps fields, inserts into `user_interactions` with `created_at=to_timestamp(ts)`.
-
-4. Profile refresh
-
-- Nightly cron selects distinct users active in the last N days.
-- Loads last M interactions, shapes payload `[{ id, ts, dwell_ms }]`, calls GenAI `/user/update`.
-- GenAI maintains a user profile vector used by `/ads/recommend`.
-
 ## Key Modules
 
 - Server bootstrap
@@ -108,7 +46,7 @@ Set via your config module (e.g., `.env`):
 
 - Postgres with schema (tables: `users`, `articles`, `ads`, `user_interactions`)
 - RabbitMQ broker
-- Redis (optional but recommended)
+- Redis
 
 3. Seed initial data
 
