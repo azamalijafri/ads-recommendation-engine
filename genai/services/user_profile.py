@@ -144,20 +144,6 @@ def _qualified(a: Dict[str, Any], safe_mode: bool) -> bool:
     dwell_ms = int(a.get("dwell_ms") or 0)
     return dwell_ms >= DROPOUT_DWELL_MS
 
-def _primary_tag(tags: List[str]) -> str:
-    """
-    Extracts the primary tag from a list of tags.
-    
-    Args:
-        tags: List of tag strings
-        
-    Returns:
-        First tag in lowercase, or empty string if no tags
-    """
-    if not tags:
-        return ""
-    return (tags[0] or "").strip().lower()
-
 def _get_block_text(article: Dict[str, Any]) -> str:
     """
     Formats an article into a standardized text block for the profile.
