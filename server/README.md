@@ -112,7 +112,7 @@ Set via your config module (e.g., `.env`):
 
 3. Seed initial data
 
-- `npx ts-node src/seed/seed.ts`
+- `npm run seed`
 
 4. Start server
 
@@ -120,8 +120,8 @@ Set via your config module (e.g., `.env`):
 
 5. Start interactions consumer (separate process)
 
-- `npx ts-node src/consumers/runInteractions.ts`
+- `npm run consumer:interactions`
 
 6. Run nightly refresh (manual)
 
-- `npx ts-node src/cron/triggerUserVectorRefresh.ts`
+- `npm run cron:user-vectors`
