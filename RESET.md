@@ -4,6 +4,12 @@ psql "postgres://newsapp:newsapp_password@localhost:5432/newsdb" -c "DELETE FROM
 psql "postgres://newsapp:newsapp_password@localhost:5432/newsdb" -c "DELETE FROM ads;"
 psql "postgres://newsapp:newsapp_password@localhost:5432/newsdb" -c "DELETE FROM articles;"
 
+<!-- DROP TABLES -->
+
+psql "postgres://newsapp:newsapp_password@localhost:5432/newsdb" -c "DROP TABLE user_interactions;"
+psql "postgres://newsapp:newsapp_password@localhost:5432/newsdb" -c "DROP TABLE ads;"
+psql "postgres://newsapp:newsapp_password@localhost:5432/newsdb" -c "DROP TABLE articles;"
+
 <!-- CLEAR GEN AI -->
 
 rm -rf ./data/vector_store/articles.faiss

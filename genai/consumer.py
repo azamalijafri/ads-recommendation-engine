@@ -1,32 +1,46 @@
+"""
+Embedding Consumer (RabbitMQ -> GenAI)
+--------------------------------------
+Processes embedding requests from RabbitMQ and forwards to GenAI service.
+
+Functions:
+- normalize_items: Convert payload to standard format
+- main: Start consumer and process messages
+- handle: Process individual messages
+- ts: Generate timestamp for logs
+- log: Print timestamped logs
+
+Environment Variables:
+- RABBITMQ_URL: RabbitMQ connection URL
+- GENAI_BASE_URL: GenAI service URL
+- EMBED_QUEUE: Queue name to consume from
+"""
+
 import json
 import os
 import sys
 import time
 from datetime import datetime
-
+from typing import Any, List, Dict
 import pika
 import requests
 
-
+# Configuration from environment
 RABBIT_URL = os.getenv("RABBITMQ_URL", "amqp://newsapp:newsapp_password@localhost:5672")
 GENAI_URL = os.getenv("GENAI_BASE_URL", "http://localhost:9000")
 EMBED_QUEUE = os.getenv("EMBED_QUEUE", "content.embed.upsert")
 
-
-def ts():
+def ts() -> str:
+    """Get current UTC timestamp"""
     return datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
 
-
 def log(*args, **kwargs):
+    """Print timestamped log message"""
     print(f"[{ts()}]", *args, **kwargs)
     sys.stdout.flush()
 
-
-def normalize_items(payload):
-    """
-    Accept either a single item or a list of items.
-    Item shape: { type: "article"|"ad", id, text?, metadata? }
-    """
+def normalize_items(payload: Any) -> List[Dict]:
+    """Normalize incoming payload to standard format"""
     if payload is None:
         return []
     if isinstance(payload, list):
@@ -50,8 +64,40 @@ def normalize_items(payload):
         })
     return out
 
+def handle(ch_: Any, method: Any, properties: Any, body: bytes):
+    """Process single RabbitMQ message"""
+    recv_ts = ts()
+    raw_preview = body[:300].decode("utf-8", errors="replace")
+    routing_key = getattr(method, "routing_key", EMBED_QUEUE)
+    delivery_tag = getattr(method, "delivery_tag", None)
+
+    try:
+        payload = json.loads(body.decode("utf-8"))
+        items = normalize_items(payload)
+
+        if not items:
+            ch_.basic_ack(delivery_tag=method.delivery_tag)
+            return
+
+        start = time.time()
+        r = requests.post(f"{GENAI_URL}/embed", json={"items": items}, timeout=30)
+        duration_ms = int((time.time() - start) * 1000)
+
+        if 200 <= r.status_code < 300:
+            ch_.basic_ack(delivery_tag=method.delivery_tag)
+        else:
+            ch_.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
+
+    except Exception as e:
+        ch_.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
 
 def main():
+    """Start RabbitMQ consumer and process messages"""
+    log("Starting Embedding Consumer service")
+    log(f"Connecting to RabbitMQ at: {RABBIT_URL}")
+    log(f"GenAI service endpoint: {GENAI_URL}")
+    log(f"Listening on queue: {EMBED_QUEUE}")
+
     params = pika.URLParameters(RABBIT_URL)
     conn = pika.BlockingConnection(params)
     ch = conn.channel()
@@ -59,56 +105,21 @@ def main():
     ch.queue_declare(queue=EMBED_QUEUE, durable=True)
     ch.basic_qos(prefetch_count=16)
 
-    log(f"Listening on queue: {EMBED_QUEUE}")
-
-    def handle(ch_, method, properties, body):
-        recv_ts = ts()
-        raw_preview = body[:300].decode("utf-8", errors="replace")
-        routing_key = getattr(method, "routing_key", EMBED_QUEUE)
-        delivery_tag = getattr(method, "delivery_tag", None)
-
-        # Properties (optional, may be None)
-        content_type = getattr(properties, "content_type", None) if properties else None
-        message_id = getattr(properties, "message_id", None) if properties else None
-
-        try:
-            log(f"Event received: tag={delivery_tag} rk={routing_key} ct={content_type} msg_id={message_id}")
-            log(f"Payload preview: {raw_preview}")
-
-            payload = json.loads(body.decode("utf-8"))
-            items = normalize_items(payload)
-            log(f"Normalized items: count={len(items)}")
-
-            if not items:
-                log(f"Ack (empty/invalid) tag={delivery_tag}")
-                ch_.basic_ack(delivery_tag=method.delivery_tag)
-                return
-
-            start = time.time()
-            r = requests.post(f"{GENAI_URL}/embed", json={"items": items}, timeout=30)
-            duration_ms = int((time.time() - start) * 1000)
-
-            if 200 <= r.status_code < 300:
-                log(f"/embed OK status={r.status_code} in {duration_ms}ms tag={delivery_tag}")
-                ch_.basic_ack(delivery_tag=method.delivery_tag)
-            else:
-                log(f"/embed FAILED status={r.status_code} in {duration_ms}ms tag={delivery_tag} body={r.text[:200]}")
-                ch_.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
-
-        except Exception as e:
-            log(f"Exception while processing tag={delivery_tag}: {e}")
-            ch_.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
-
     ch.basic_consume(queue=EMBED_QUEUE, on_message_callback=handle, auto_ack=False)
+    log("Consumer started and ready to process messages")
 
     try:
         ch.start_consuming()
     except KeyboardInterrupt:
-        log("Stopping consumer...")
+        log("Received shutdown signal, stopping consumer...")
         ch.stop_consuming()
         conn.close()
-        log("Connection closed.")
-
+        log("Consumer shutdown complete")
 
 if __name__ == "__main__":
-    main()
+    log("Initializing Embedding Consumer")
+    try:
+        main()
+    except Exception as e:
+        log(f"Fatal error starting consumer: {str(e)}")
+        sys.exit(1)

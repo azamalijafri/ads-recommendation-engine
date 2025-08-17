@@ -29,5 +29,7 @@ CREATE TABLE IF NOT EXISTS user_interactions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  dwell_ms INT NOT NULL DEFAULT 0, -- time on page (ms)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT chk_dwell_ms_range CHECK (dwell_ms >= 0 AND dwell_ms <= 7200000)
 );

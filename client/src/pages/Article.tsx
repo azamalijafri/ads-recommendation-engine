@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+// src/pages/ArticlePage.tsx
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import api from "@/lib/api";
 import type { Article, Ad } from "@/types";
@@ -12,17 +13,11 @@ export default function ArticlePage() {
   const [articleLoading, setArticleLoading] = useState(true);
   const [adsLoading, setAdsLoading] = useState(true);
 
-  // Track dwell start time
-  const startTimeRef = useRef<number | null>(null);
-
   useEffect(() => {
     if (!id) return;
 
-    // Mark start time when this article view begins
-    startTimeRef.current = Date.now();
-
     // Load Article
-    const fetchArticle = async () => {
+    (async () => {
       try {
         const { data: art } = await api.get(`/articles/${id}`);
         setArticle(art);
@@ -31,11 +26,22 @@ export default function ArticlePage() {
       } finally {
         setArticleLoading(false);
       }
-    };
-    fetchArticle();
+    })();
 
-    // Load Ads
-    const fetchAds = async () => {
+    // Fire-and-forget interaction logging (on mount)
+    // Keep dwell_ms in payload but default to 0 for now
+    api
+      .post("/interactions", {
+        articleId: id,
+        ts: Math.floor(Date.now() / 1000),
+        dwell_ms: 3000, // default for now
+      })
+      .catch(() => {
+        /* silent fail */
+      });
+
+    // Load Ads separately
+    (async () => {
       try {
         const { data: adData } = await api.get("/ads", {
           params: { contextArticleId: id, k: 3 },
@@ -46,37 +52,7 @@ export default function ArticlePage() {
       } finally {
         setAdsLoading(false);
       }
-    };
-    fetchAds();
-
-    // Cleanup: send interaction with dwell
-    return () => {
-      try {
-        if (!id) return;
-        const startedAt = startTimeRef.current ?? Date.now();
-        const now = Date.now();
-        let dwellMs = Math.max(0, now - startedAt);
-        // Optional clamp: max 2 hours
-        const MAX_MS = 2 * 60 * 60 * 1000;
-        if (dwellMs > MAX_MS) dwellMs = MAX_MS;
-
-        // Send only if we have a positive dwell
-        // ts is the interaction start time (epoch seconds)
-        const ts = Math.floor(startedAt / 1000);
-
-        api
-          .post("/interactions", {
-            articleId: id,
-            ts,
-            dwell_ms: dwellMs,
-          })
-          .catch(() => {
-            /* silent fail */
-          });
-      } catch {
-        /* ignore */
-      }
-    };
+    })();
   }, [id]);
 
   if (articleLoading) return <p>Loading article...</p>;
@@ -125,7 +101,6 @@ export default function ArticlePage() {
                   alt={ad.tags?.[0] || "Ad"}
                   className="w-full h-40 object-cover"
                 />
-                {/* overlay: light black layer + title */}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/25 to-transparent" />
                 <div className="absolute inset-0 flex items-end">
                   <div className="p-2 w-full">

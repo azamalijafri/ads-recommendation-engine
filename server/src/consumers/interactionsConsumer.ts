@@ -1,23 +1,33 @@
+/**
+ * Interactions Consumer
+ * --------------------
+ * Processes user interaction events from RabbitMQ and stores them in Postgres.
+ *
+ * Functions:
+ * - startInteractionsConsumer: Initializes and runs the message consumer
+ */
+
 import amqp from "amqplib";
 import { config } from "../config";
 import { pool } from "../db";
 
 const QUEUE = "events.user.view";
+const MAX_DWELL_MS = 2 * 60 * 60 * 1000;
 
+/**
+ * Starts the interactions message consumer
+ * @desc Listens to RabbitMQ queue and processes interaction events
+ * @returns {Promise<void>} Resolves when consumer starts successfully
+ */
 export async function startInteractionsConsumer() {
-  // Connect and channel
   const conn = await amqp.connect(config.rabbitUrl);
   const channel = await conn.createChannel();
 
-  // Declare the queue (idempotent)
   await channel.assertQueue(QUEUE, { durable: true });
-
-  // Process up to N messages in parallel
   channel.prefetch(10);
 
-  console.log(`👂 Interactions consumer listening on "${QUEUE}"`);
+  console.log(`Interactions consumer listening on "${QUEUE}"`);
 
-  // Graceful shutdown
   const shutdown = async () => {
     try {
       console.log("Shutting down interactions consumer...");
@@ -39,8 +49,9 @@ export async function startInteractionsConsumer() {
         const raw = msg.content.toString();
         const payload = JSON.parse(raw);
 
-        // Expected: { userId: string, articleId: string, ts?: number }
-        const { userId, articleId, ts } = payload || {};
+        const { userId, articleId } = payload || {};
+        let ts = payload?.ts;
+        let dwell_ms = payload?.dwell_ms;
 
         if (!userId || !articleId) {
           console.warn("Skipping invalid interaction payload:", payload);
@@ -48,37 +59,40 @@ export async function startInteractionsConsumer() {
           return;
         }
 
-        // Insert into Postgres; if ts provided (epoch seconds), use it
-        if (typeof ts === "number" && Number.isFinite(ts)) {
-          await pool.query(
-            "INSERT INTO user_interactions(user_id, article_id, created_at) VALUES($1, $2, to_timestamp($3))",
-            [userId, articleId, ts]
-          );
-        } else {
-          await pool.query(
-            "INSERT INTO user_interactions(user_id, article_id) VALUES($1, $2)",
-            [userId, articleId]
-          );
+        if (typeof ts !== "number" || !Number.isFinite(ts)) {
+          ts = Math.floor(Date.now() / 1000);
         }
 
-        const logTs = ts ? new Date(ts * 1000) : new Date();
+        if (
+          typeof dwell_ms !== "number" ||
+          !Number.isFinite(dwell_ms) ||
+          dwell_ms < 0
+        ) {
+          dwell_ms = 0;
+        } else if (dwell_ms > MAX_DWELL_MS) {
+          dwell_ms = MAX_DWELL_MS;
+        }
+
+        await pool.query(
+          `INSERT INTO user_interactions (user_id, article_id, dwell_ms, created_at)
+           VALUES ($1::uuid, $2::uuid, $3::int, to_timestamp($4))`,
+          [userId, articleId, Math.trunc(dwell_ms), ts]
+        );
+
+        const logTs = new Date(ts * 1000);
         console.log(
-          `[${logTs.toISOString()}] User ${userId} interacted with article ${articleId}`
+          `[${logTs.toISOString()}] user=${userId} article=${articleId} dwell_ms=${dwell_ms}`
         );
 
         channel.ack(msg);
       } catch (err) {
         console.error("Error processing interaction:", err);
-
-        // Avoid infinite redelivery loops:
-        // - nack with requeue=false sends the message to dead-letter (if configured) or drops it.
         channel.nack(msg, false, false);
       }
     },
     { noAck: false }
   );
 
-  // Connection error handlers
   conn.on("error", (e) => console.error("RabbitMQ connection error:", e));
   conn.on("close", () => console.error("RabbitMQ connection closed"));
 }
