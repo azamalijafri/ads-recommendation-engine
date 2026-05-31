@@ -1,18 +1,11 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/api";
-import type { Article } from "@/types";
+import type { Article, Ad } from "@/types";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-
-type Ad = {
-  id: string;
-  image: string;
-  link: string;
-  tags: string[];
-};
 
 export default function Home() {
   const [articles, setArticles] = useState<Article[]>([]);
@@ -123,9 +116,10 @@ export default function Home() {
             min={1}
             max={50}
             value={limit}
-            onChange={(e) =>
-              setLimit(Math.max(1, Math.min(50, Number(e.target.value))))
-            }
+            onChange={(e) => {
+              setLimit(Math.max(1, Math.min(50, Number(e.target.value))));
+              setOffset(0);
+            }}
           />
         </div>
       </div>

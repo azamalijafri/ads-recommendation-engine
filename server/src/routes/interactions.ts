@@ -26,18 +26,22 @@ const MAX_DWELL_MS = 2 * 60 * 60 * 1000; // 2h
  */
 router.post("/", softAuth, async (req: AuthRequest, res) => {
   try {
-    const userIdFromJwt = req.user?.id as string | undefined;
-    const userId = userIdFromJwt ?? (req.body.userId as string | undefined);
+    const userId = req.user?.id as string | undefined;
+    if (!userId) {
+      return res
+        .status(401)
+        .json({ error: "Authentication required" });
+    }
     const articleId =
       (req.body.articleId as string | undefined) ||
       (req.body.article_id as string | undefined);
     const tsRaw = req.body.ts;
     const dwellRaw = req.body.dwell_ms ?? req.body.dwellMs;
 
-    if (!userId || !articleId) {
+    if (!articleId) {
       return res
         .status(400)
-        .json({ error: "userId and articleId are required" });
+        .json({ error: "articleId is required" });
     }
 
     const tsNum = Number(tsRaw);

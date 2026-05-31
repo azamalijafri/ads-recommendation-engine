@@ -19,7 +19,6 @@ Environment Variables:
 import json
 import os
 import sys
-import time
 from datetime import datetime
 from typing import Any, List, Dict
 import pika
@@ -66,11 +65,6 @@ def normalize_items(payload: Any) -> List[Dict]:
 
 def handle(ch_: Any, method: Any, properties: Any, body: bytes):
     """Process single RabbitMQ message"""
-    recv_ts = ts()
-    raw_preview = body[:300].decode("utf-8", errors="replace")
-    routing_key = getattr(method, "routing_key", EMBED_QUEUE)
-    delivery_tag = getattr(method, "delivery_tag", None)
-
     try:
         payload = json.loads(body.decode("utf-8"))
         items = normalize_items(payload)
@@ -79,16 +73,14 @@ def handle(ch_: Any, method: Any, properties: Any, body: bytes):
             ch_.basic_ack(delivery_tag=method.delivery_tag)
             return
 
-        start = time.time()
         r = requests.post(f"{GENAI_URL}/embed", json={"items": items}, timeout=30)
-        duration_ms = int((time.time() - start) * 1000)
 
         if 200 <= r.status_code < 300:
             ch_.basic_ack(delivery_tag=method.delivery_tag)
         else:
             ch_.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
 
-    except Exception as e:
+    except Exception:
         ch_.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
 
 def main():

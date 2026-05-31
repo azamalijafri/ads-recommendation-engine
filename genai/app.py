@@ -117,10 +117,14 @@ def embed(req: EmbedRequest):
                 ads_texts.append(t)
                 ads_meta.append({"id": ad_id, "tags": rec["tags"]})
 
-    if art_texts:
-        upsert_texts("articles", art_texts, art_meta)
-    if ads_texts:
-        upsert_texts("ads", ads_texts, ads_meta)
+    try:
+        if art_texts:
+            upsert_texts("articles", art_texts, art_meta)
+        if ads_texts:
+            upsert_texts("ads", ads_texts, ads_meta)
+    except Exception as e:
+        print(f"Embed error: {e}")
+        return EmbedResponse(ok=False, articles_upserted=0, ads_upserted=0)
 
     return EmbedResponse(ok=True, articles_upserted=len(art_texts), ads_upserted=len(ads_texts))
 

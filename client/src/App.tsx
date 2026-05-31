@@ -5,7 +5,7 @@ import Home from "@/pages/Home";
 import Article from "@/pages/Article";
 import { useAuth } from "@/lib/authStore";
 
-function PrivateRoute({ children }: { children: JSX.Element }) {
+function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { token } = useAuth();
   return token ? children : <Navigate to="/auth" replace />;
 }
@@ -33,6 +33,7 @@ export default function App() {
               </PrivateRoute>
             }
           />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </div>
     </BrowserRouter>

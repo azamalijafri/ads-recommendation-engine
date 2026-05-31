@@ -1,11 +1,20 @@
 import "dotenv/config";
 
+function requireEnv(name: string): string {
+  const val = process.env[name];
+  if (!val) {
+    console.error(`FATAL: Missing required environment variable: ${name}`);
+    process.exit(1);
+  }
+  return val;
+}
+
 export const config = {
-  port: process.env.PORT || 3000,
-  dbUrl: process.env.DATABASE_URL!,
-  redisUrl: process.env.REDIS_URL!,
-  rabbitUrl: process.env.RABBITMQ_URL!,
-  jwtSecret: process.env.JWT_SECRET!,
-  genaiUrl: process.env.GENAI_BASE_URL!,
+  port: parseInt(process.env.PORT || "3000", 10),
+  dbUrl: requireEnv("DATABASE_URL"),
+  redisUrl: requireEnv("REDIS_URL"),
+  rabbitUrl: requireEnv("RABBITMQ_URL"),
+  jwtSecret: requireEnv("JWT_SECRET"),
+  genaiUrl: requireEnv("GENAI_BASE_URL"),
   cacheTtl: parseInt(process.env.CACHE_TTL_SECONDS || "90", 10),
 };

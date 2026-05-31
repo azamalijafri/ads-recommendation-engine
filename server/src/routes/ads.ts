@@ -36,9 +36,8 @@ router.get("/", softAuth, async (req: AuthRequest, res) => {
       : `ads:rec:anon:${k}${
           contextArticleId ? `:ctx:${contextArticleId}` : ""
         }`;
-    const disableRedis = false;
 
-    if (userId && !disableRedis) {
+    if (userId) {
       const cached = await redis.get(cacheKey);
       if (cached) {
         const ids: string[] = JSON.parse(cached) || [];
@@ -67,7 +66,7 @@ router.get("/", softAuth, async (req: AuthRequest, res) => {
 
     const ids: string[] = Array.isArray(data?.ads) ? data.ads : [];
     if (!ids.length) {
-      if (userId) await redis.setex(cacheKey, 30, JSON.stringify([]));
+      if (userId) await redis.setex(cacheKey, config.cacheTtl, JSON.stringify([]));
       return res.json([]);
     }
 
@@ -76,7 +75,7 @@ router.get("/", softAuth, async (req: AuthRequest, res) => {
       [ids]
     );
 
-    if (userId) await redis.setex(cacheKey, 30, JSON.stringify(ids));
+    if (userId) await redis.setex(cacheKey, config.cacheTtl, JSON.stringify(ids));
     return res.json(rows);
   } catch (err: any) {
     console.error("GET /ads error:", err?.message || err);

@@ -1,5 +1,4 @@
-// src/pages/ArticlePage.tsx
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import api from "@/lib/api";
 import type { Article, Ad } from "@/types";
@@ -12,11 +11,13 @@ export default function ArticlePage() {
   const [ads, setAds] = useState<Ad[]>([]);
   const [articleLoading, setArticleLoading] = useState(true);
   const [adsLoading, setAdsLoading] = useState(true);
+  const dwellStart = useRef(Date.now());
 
   useEffect(() => {
     if (!id) return;
 
-    // Load Article
+    dwellStart.current = Date.now();
+
     (async () => {
       try {
         const { data: art } = await api.get(`/articles/${id}`);
@@ -28,19 +29,6 @@ export default function ArticlePage() {
       }
     })();
 
-    // Fire-and-forget interaction logging (on mount)
-    // Keep dwell_ms in payload but default to 0 for now
-    api
-      .post("/interactions", {
-        articleId: id,
-        ts: Math.floor(Date.now() / 1000),
-        dwell_ms: 3000, // default for now
-      })
-      .catch(() => {
-        /* silent fail */
-      });
-
-    // Load Ads separately
     (async () => {
       try {
         const { data: adData } = await api.get("/ads", {
@@ -53,6 +41,15 @@ export default function ArticlePage() {
         setAdsLoading(false);
       }
     })();
+
+    return () => {
+      const dwell_ms = Math.min(Date.now() - dwellStart.current, 7200000);
+      api.post("/interactions", {
+        articleId: id,
+        ts: Math.floor(Date.now() / 1000),
+        dwell_ms,
+      }).catch(() => {});
+    };
   }, [id]);
 
   if (articleLoading) return <p>Loading article...</p>;

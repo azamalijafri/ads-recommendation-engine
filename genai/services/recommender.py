@@ -26,11 +26,10 @@ Constants:
 
 from typing import List, Optional, Dict, Any, Set, Tuple
 from langchain.docstore.document import Document
-from services.vectorstore import retriever, load_store, random_ids_from_store
+from services.vectorstore import retriever, load_store
 from services.text import article_text
 from datetime import datetime
 from collections import defaultdict
-import logging
 
 # Track recently shown ads per user
 USER_AD_HISTORY: Dict[str, Set[str]] = {}
@@ -58,35 +57,42 @@ def _docs_to_ids(docs: List[Document], k: int) -> List[str]:
     return out
 
 def _cleanup_old_history():
-    """
-    Trims the USER_AD_HISTORY for each user to the last MAX_HISTORY_SIZE items.
-    """
-    global USER_AD_HISTORY
+    """Trim old entries from user ad history."""
     for user_id in list(USER_AD_HISTORY.keys()):
         if len(USER_AD_HISTORY[user_id]) > MAX_HISTORY_SIZE:
             items = list(USER_AD_HISTORY[user_id])
             USER_AD_HISTORY[user_id] = set(items[-MAX_HISTORY_SIZE:])
 
 def _is_profile_ready(user_id: str) -> bool:
-    """
-    Checks if a user's profile has enough articles for personalized recommendations.
-
-    Args:
-        user_id: The user's unique identifier.
-
-    Returns:
-        True if the profile is ready, False otherwise.
-    """
-    store = load_store("users")
-    if store is None:
+    """Check if a user's profile has enough articles for personalized recommendations."""
+    profile = _get_user_profile_content(user_id)
+    if not profile:
         return False
+    return profile.count("Title:") >= MIN_PROFILE_ARTICLES
 
-    for doc in store.docstore._dict.values():
-        if doc.metadata.get("id") == user_id:
-            # Count the number of articles referenced in the profile
-            article_count = doc.page_content.count("Title:")
-            return article_count >= MIN_PROFILE_ARTICLES
-    return False
+def _score_ad_docs(ads_docs: List[Document], exclude_ids: Set[str]) -> List[Tuple[float, str]]:
+    """Score ad documents with freshness bonus, optionally excluding IDs."""
+    scored = []
+    for doc in ads_docs:
+        _id = doc.metadata.get("id") or doc.metadata.get("uuid") or doc.metadata.get("pk")
+        if not _id:
+            continue
+
+        score = doc.metadata.get("score", 0)
+        ts = doc.metadata.get("timestamp")
+        if ts:
+            try:
+                dt = datetime.fromisoformat(ts)
+                freshness = (dt - datetime(1970, 1, 1)).total_seconds() / 86400
+                score += freshness * 0.1
+            except Exception:
+                pass
+
+        if _id not in exclude_ids:
+            scored.append((score, _id))
+
+    scored.sort(reverse=True, key=lambda x: x[0])
+    return scored
 
 def _get_context_relevant_ads(k: int, context_article: Dict[str, Any], exclude_ids: Set[str]) -> List[str]:
     """
@@ -117,58 +123,13 @@ def _get_context_relevant_ads(k: int, context_article: Dict[str, Any], exclude_i
         return []
 
     # First pass - try to exclude already shown ads
-    scored_ads = []
-    for doc in ads_docs:
-        _id = doc.metadata.get("id") or doc.metadata.get("uuid") or doc.metadata.get("pk")
-        if not _id:
-            continue
+    scored = _score_ad_docs(ads_docs, exclude_ids)
+    if len(scored) >= k:
+        return [ad_id for _, ad_id in scored[:k]]
 
-        if _id in exclude_ids:
-            continue
-
-        score = doc.metadata.get("score", 0)
-
-        # Add freshness bonus
-        ts = doc.metadata.get("timestamp")
-        if ts:
-            try:
-                dt = datetime.fromisoformat(ts)
-                freshness = (dt - datetime(1970,1,1)).total_seconds() / 86400
-                score += freshness * 0.1
-            except:
-                pass
-
-        scored_ads.append((score, _id))
-
-    # If we have enough ads after exclusion, return them
-    if len(scored_ads) >= k:
-        scored_ads.sort(reverse=True, key=lambda x: x[0])
-        return [ad_id for score, ad_id in scored_ads[:k]]
-
-    # Second pass - include previously excluded ads if we don't have enough
-    fallback_ads = []
-    for doc in ads_docs:
-        _id = doc.metadata.get("id") or doc.metadata.get("uuid") or doc.metadata.get("pk")
-        if not _id:
-            continue
-
-        score = doc.metadata.get("score", 0)
-
-        # Add freshness bonus
-        ts = doc.metadata.get("timestamp")
-        if ts:
-            try:
-                dt = datetime.fromisoformat(ts)
-                freshness = (dt - datetime(1970,1,1)).total_seconds() / 86400
-                score += freshness * 0.1
-            except:
-                pass
-
-        fallback_ads.append((score, _id))
-
-    # Sort and return top k, potentially including previously excluded ads
-    fallback_ads.sort(reverse=True, key=lambda x: x[0])
-    return [ad_id for score, ad_id in fallback_ads[:k]]
+    # Second pass - include previously excluded ads
+    fallback = _score_ad_docs(ads_docs, set())
+    return [ad_id for _, ad_id in fallback[:k]]
 
 def _get_personalized_ads(k: int, user_id: str, exclude_ids: Set[str]) -> List[str]:
     """
